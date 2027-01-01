@@ -11,6 +11,7 @@ each with its own credentials and enabled tools.
 
 | I want to… | Where to start |
 | --- | --- |
+| Upload a local photo or PDF | [Enable the stdio media planner](docs/USAGE.md#upload-a-local-media-file) and review the file digest before applying. |
 | Connect a desktop or terminal client to a Joomla site | Follow the read-only setup below, then the [client guide](docs/CLIENTS.md). |
 | Connect a hosted MCP client such as ChatGPT | Deploy the [Streamable HTTP server](docs/REMOTE_HTTP.md) with HTTPS and OAuth. [Docker Compose and systemd instructions](docs/DEPLOYMENT.md) |
 | Use Joomla's native models or inspect the local CLI | Install the [PHP console companion](docs/PHP_COMPANION.md) on the Joomla host. |

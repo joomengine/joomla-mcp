@@ -25,6 +25,13 @@ export interface PlannedOperation {
   readonly permissionGrantId?: string;
   /** Site-resolved names and types accepted at plan time, included in the fingerprint. */
   readonly customFields?: readonly ResolvedCustomField[];
+  /** Private source binding for a local stdio upload. The plan never retains the file bytes. */
+  readonly localMedia?: {
+    readonly sourcePath: string;
+    readonly destination: string;
+    readonly bytes: number;
+    readonly sha256: string;
+  };
   /** Server-side JCB selection, emitted only as a redacted public preflight. */
   readonly jcbApi?: JcbApiPlan;
   /** Request identity stays stable across changing native preconditions or grants. */

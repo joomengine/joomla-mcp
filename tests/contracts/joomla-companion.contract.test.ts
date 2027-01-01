@@ -48,9 +48,7 @@ describe.skipIf(!configured)('live Joomla companion contract', () => {
     const failures: string[] = [];
 
     for (const action of [...new Set(actions)]) {
-      const input = action === 'system.info' || action === 'configuration.get_safe' || action === 'core.update.status'
-        ? {}
-        : { offset: 0, limit: 1 };
+      const input = action.endsWith('.list') ? { offset: 0, limit: 1 } : {};
 
       try {
         await client.dispatch(cli, action, input);

@@ -4,7 +4,7 @@ Use `joomla_actions_search` with `domain: "jcb"` to discover the actions availab
 
 Each action ID starts with `jcb.api.`, followed by the family and the suffix in the table. For example, `jcb.api.admin_views.get.guid` reads one admin view by GUID. The plain `get`, `update` and `delete` suffixes take a numeric `id`. Their `.guid` variants take a `guid`. Use `joomla_action_describe` for the complete input schema, nested fields, native conditions and source references.
 
-List actions accept only their registered filters. Creates bind initial associations to the GUID of an existing parent where indicated. The installed translation form disables its required source on create. Its existing translations can be read and edited.
+List actions accept only their registered filters. Creates bind initial associations to the GUID of an existing parent where indicated. Translation creation requires the installed JCB API to confirm support for a new source. Existing sources remain immutable.
 
 | Family | Action suffixes | List filters | Parent GUID on create |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ List actions accept only their registered filters. Creates bind initial associat
 | `joomla_plugins_files_folders_urls` | `list`, `get`, `create`, `update`, `delete` | `search`, `published`, `access` | `joomla_plugin` from `joomla_plugins` |
 | `joomla_plugins_updates` | `list`, `get`, `create`, `update`, `delete` | `search`, `published`, `access` | `joomla_plugin` from `joomla_plugins` |
 | `joomla_powers` | `list`, `get`, `get.guid`, `create`, `update`, `update.guid`, `delete`, `delete.guid` | `search`, `published`, `access` | — |
-| `language_translations` | `list`, `get`, `update`, `delete` | `search`, `published`, `access` | — |
+| `language_translations` | `list`, `get`, `create`, `update`, `delete` | `search`, `published`, `access` | — |
 | `languages` | `list`, `get`, `create`, `update`, `delete` | `search`, `published`, `access` | — |
 | `layouts` | `list`, `get`, `get.guid`, `create`, `update`, `update.guid`, `delete`, `delete.guid` | `search`, `published`, `access`, `dynamic_get`, `add_php_view` | — |
 | `libraries` | `list`, `get`, `get.guid`, `create`, `update`, `update.guid`, `delete`, `delete.guid` | `search`, `published`, `access`, `target`, `how`, `type` | — |

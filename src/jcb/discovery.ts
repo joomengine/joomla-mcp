@@ -1,6 +1,9 @@
 import type { SiteConfig, Toolset } from '../config/schema.js';
 import type { JoomlaApiTransport } from '../infrastructure/api/joomla-api-client.js';
-import { describeJcbApiAction, getJcbApiAction, jcbApiActions, type JcbApiAction } from './catalog.js';
+import {
+  describeJcbApiAction, getJcbApiAction, installedJcbApiAction, jcbApiActions,
+  type JcbApiAction, type JcbResourceProbe,
+} from './catalog.js';
 import { probeJcbApiResource } from './api.js';
 import { isJcbCommandId, listJcbCommands } from './commands.js';
 
@@ -22,7 +25,7 @@ function apiTitle(action: JcbApiAction): string {
 }
 
 interface Probe {
-  readonly result: Promise<boolean>;
+  readonly result: Promise<JcbResourceProbe | undefined>;
   readonly expires: number;
 }
 
@@ -44,25 +47,27 @@ export class JcbDiscovery {
     const actions: Record<string, unknown>[] = [];
     if (site.api && visible('jcb.read')) {
       const candidates = jcbApiActions.filter(action =>
-        !(action.operation === 'create' && action.sourceCreateDisabled) &&
         (action.toolset === 'jcb.read' || (input.includeWrites && visible('jcb.write'))) &&
         (action.id.includes(text) || action.path.includes(text) || apiTitle(action).toLowerCase().includes(text)));
       const resources = [...new Map(candidates.map(action => [action.resource, action])).values()];
-      const available = new Set<string>();
+      const available = new Map<string, JcbResourceProbe>();
       // Avoid opening one connection per resource on a newly connected Joomla site.
       let next = 0;
       const probe = async () => {
         while (next < resources.length) {
           const action = resources[next++]!;
-          if (await this.available(site, action)) available.add(action.resource);
+          const result = await this.available(site, action);
+          if (result) available.set(action.resource, result);
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, resources.length) }, probe));
-      for (const action of candidates) {
-        if (available.has(action.resource)) {
-          actions.push({ id: action.id, title: apiTitle(action), domain: 'jcb', operation: action.operation,
-            toolset: action.toolset, method: action.method, route: action.path, availableTransports: ['api'] });
-        }
+      for (const candidate of candidates) {
+        const result = available.get(candidate.resource);
+        if (!result) continue;
+        const action = installedJcbApiAction(candidate, result);
+        if (action.operation === 'create' && action.sourceCreateDisabled) continue;
+        actions.push({ id: action.id, title: apiTitle(action), domain: 'jcb', operation: action.operation,
+          toolset: action.toolset, method: action.method, route: action.path, availableTransports: ['api'] });
       }
     }
     if (input.includeWrites && site.cli?.jcbJobDirectory && visible('jcb.execute')) {
@@ -77,15 +82,17 @@ export class JcbDiscovery {
   }
 
   public async describe(site: SiteConfig, id: string, companion: unknown): Promise<Record<string, unknown>> {
-    const action = getJcbApiAction(id);
+    const registered = getJcbApiAction(id);
+    const probe = registered && site.toolsets.has('jcb.read') && site.toolsets.has(registered.toolset)
+      ? await this.available(site, registered)
+      : undefined;
+    const action = registered && probe ? installedJcbApiAction(registered, probe) : registered;
     const command = !action && site.cli?.jcbJobDirectory
       ? listJcbCommands(companion).find(item => item.id === id)
       : undefined;
     if (!action && !command) throw new Error('The requested JCB command is unavailable on this site.');
-    const createBlocked = action?.operation === 'create' && action.sourceCreateDisabled;
-    const available = action
-      ? !createBlocked && site.toolsets.has('jcb.read') && await this.available(site, action)
-      : true;
+    const createBlocked = probe && action?.operation === 'create' && action.sourceCreateDisabled;
+    const available = action ? !!probe && !createBlocked : true;
     return {
       site: site.id,
       action: action ? { ...describeJcbApiAction(action), title: apiTitle(action) } : command,
@@ -93,7 +100,7 @@ export class JcbDiscovery {
         executable: available,
         transports: available ? [action ? 'api' : 'cli'] : [],
         blockedReason: available ? null : createBlocked
-          ? 'The reviewed JCB translation form disables its required source on create.'
+          ? 'The installed JCB API did not confirm support for creating translation sources.'
           : 'The configured Joomla identity could not read the JCB resource collection.',
         evidence: action
           ? 'Route and form from the supported JCB release. Collection access is checked with the site token. Joomla enforces the requested item and mutation ACL at execution.'
@@ -102,8 +109,8 @@ export class JcbDiscovery {
     };
   }
 
-  private available(site: SiteConfig, action: JcbApiAction): Promise<boolean> {
-    if (!site.api) return Promise.resolve(false);
+  private available(site: SiteConfig, action: JcbApiAction): Promise<JcbResourceProbe | undefined> {
+    if (!site.api) return Promise.resolve(undefined);
     let cache = this.probes.get(site);
     if (!cache) {
       cache = new Map();
@@ -112,7 +119,7 @@ export class JcbDiscovery {
     const now = Date.now();
     const cached = cache.get(action.resource);
     if (cached && cached.expires > now) return cached.result;
-    const result = probeJcbApiResource(this.api, site.api, action).catch(() => false);
+    const result = probeJcbApiResource(this.api, site.api, action);
     cache.set(action.resource, { result, expires: now + 60_000 });
     return result;
   }

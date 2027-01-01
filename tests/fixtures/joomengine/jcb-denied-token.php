@@ -35,6 +35,10 @@ $rules = json_decode($asset['rules'], false, 32, JSON_THROW_ON_ERROR);
 $rules = (object) $rules;
 $rules->{'language.access'} = (object) ($rules->{'language.access'} ?? []);
 $rules->{'language.access'}->{(string) $group} = 0;
+foreach (['core.api' => 1, 'language_translation.access' => 1, 'language_translation.create' => 0] as $permission => $allowed) {
+    $rules->{$permission} = (object) ($rules->{$permission} ?? []);
+    $rules->{$permission}->{(string) $group} = $allowed;
+}
 $db->prepare("UPDATE `{$p}assets` SET rules=? WHERE id=?")->execute([json_encode($rules, JSON_THROW_ON_ERROR), $asset['id']]);
 $plugin = $db->query("SELECT extension_id, params FROM `{$p}extensions` WHERE folder='user' AND element='token'")->fetch(PDO::FETCH_ASSOC);
 $params = json_decode($plugin['params'] ?: '{}', true, 32, JSON_THROW_ON_ERROR);

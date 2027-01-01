@@ -106,7 +106,9 @@ translation, use `jcb.api.language_translations.update`, select the existing
 record ID and submit only the form fields being changed. The server binds the
 original source during planning and checks it on read-back. JCB's native form,
 installed Web Services plugin and the authenticated user's permissions govern
-the operation. [JCB setup and known limits](JCB.md)
+the operation.
+
+If translation creation is missing, check the API identity’s access and create permissions and the installed JCB component. The authenticated GET of `v1/componentbuilder/language_translations` must return `X-JCB-Translation-Source: create`. Ensure proxies preserve the native header. Never inject it into responses from an unsupported site. Discovery caches results for up to one minute. [JCB setup and known limits](JCB.md)
 
 ## Companion and CLI
 

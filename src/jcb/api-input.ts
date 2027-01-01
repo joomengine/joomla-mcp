@@ -276,6 +276,11 @@ export function resolveJcbApiRequest(action: JcbApiAction, input: Document, maxP
   if (!isRecord(data) || !Object.keys(data).length)
     throw new Error('Provide at least one writable JCB form field in data.');
   if (Buffer.byteLength(JSON.stringify(data)) > 1_048_576) throw new Error('JCB entity payload exceeds 1 MiB.');
+  if (action.id === 'jcb.api.language_translations.create') {
+    if (!Object.hasOwn(data, 'source') || typeof data['source'] !== 'string' || !data['source'].trim()) {
+      throw new Error('A nonblank source string is required to create a language translation.');
+    }
+  }
   const parent = action.operation === 'create' ? getJcbParentBinding(action.resource) : undefined;
   if (parent && Object.hasOwn(data, parent.field)) {
     const selector = action.fields[parent.field];
@@ -364,6 +369,9 @@ export function jcbInputSchema(action: JcbApiAction): Readonly<Record<string, un
       };
     }
     if (action.operation === 'create') {
+      if (action.id === 'jcb.api.language_translations.create' && formProperties['source']) {
+        formProperties['source'] = { type: 'string', pattern: '\\S', description: 'Immutable after creation.' };
+      }
       for (const [name, field] of Object.entries(action.fields)) {
         if (hasCreateDefault(field, name)) {
           formProperties[name] = { ...formProperties[name], default: field.default };

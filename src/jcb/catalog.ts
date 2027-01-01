@@ -158,6 +158,22 @@ export function getJcbApiAction(id: string): JcbApiAction | undefined {
   return byId.get(id);
 }
 
+export interface JcbResourceProbe {
+  readonly translationSourceCreate: boolean;
+}
+
+/** Return a site-specific POST contract without changing the shared XML or PATCH fields. */
+export function installedJcbApiAction(action: JcbApiAction, probe: JcbResourceProbe): JcbApiAction {
+  if (!probe.translationSourceCreate || action !== byId.get('jcb.api.language_translations.create')) return action;
+  const source = action.fields['source'];
+  if (!source || source.filter !== 'safehtml' || source.requestOnly) return action;
+  return immutable({
+    ...action,
+    sourceCreateDisabled: false,
+    fields: { ...action.fields, source: { ...source, required: true, readonly: false, disabled: false } },
+  });
+}
+
 export function describeJcbApiAction(action: JcbApiAction) {
   return {...action, inputSchema: jcbInputSchema(action)};
 }

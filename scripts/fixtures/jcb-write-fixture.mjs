@@ -128,14 +128,14 @@ async function call(session, name, args) {
   return session.call({ name, arguments: args });
 }
 
-async function write(session, site, resource, operation, input) {
+async function write(session, site, resource, operation, input, idempotencyKey = randomUUID()) {
   const issued = await call(session, 'joomla_action_write_plan', {
     site,
     action: `jcb.api.${resource}.${operation}`,
     transport: 'api',
     input,
     dryRun: false,
-    idempotencyKey: randomUUID(),
+    idempotencyKey,
   });
   assert.equal(typeof issued.confirmationToken, 'string');
   const result = await call(session, 'joomla_write_apply', { confirmationToken: issued.confirmationToken });
@@ -383,7 +383,7 @@ async function runDefinitionPass(session, site, catalogue, renewIfNeeded, guidFa
         await assert.rejects(call(session, 'joomla_action_write_plan', {
           site, action: 'jcb.api.language_translations.create', input: {data}, transport: 'api',
           dryRun: true, idempotencyKey: randomUUID(),
-        }), /disables source/);
+        }), /did not confirm translation source creation/);
         detail.creation = 'gated-api-create-native-model-seed';
         id = spec.seed();
       } else {
@@ -551,4 +551,79 @@ async function runDefinitionPass(session, site, catalogue, renewIfNeeded, guidFa
   const counts = {};
   for (const family of Object.values(families)) counts[family.status] = (counts[family.status] ?? 0) + 1;
   return { families, counts, failures };
+}
+
+// A fresh MCP process follows the native upgrade, after the unmodified 6.2.1
+// pass has proved that unsupported source creation cannot reach the POST.
+export async function runTranslationCreateFixture(session, site, deniedSite, component) {
+  assert.equal(process.cwd(), '/tmp/joomla-mcp-jcb-fixture');
+  assert.equal(site, 'jcbApi');
+  const resource = 'language_translations';
+  const action = 'jcb.api.language_translations.create';
+  const marker = 'jcbfixture' + randomUUID().replaceAll('-', '');
+  const source = 'MCP source ' + marker + ' %s';
+  const spec = { resource, owner: 'source', ownerValue: () => source, ownerFilter: 'search', update: {} };
+  const findOwned = () => ownedIds(spec, marker, new Map());
+  const translation = { translation0: { language: 'nl-NL', translation: 'Verstuurd naar %s' } };
+  const data = { source, components: [component], translation };
+  const preview = (target, fields) => call(session, 'joomla_action_write_plan', {
+    site: target, action, input: { data: fields }, transport: 'api', dryRun: true, idempotencyKey: randomUUID(),
+  });
+  const verify = (record, expected) => {
+    assert.equal(field(record, 'source'), source);
+    assert.deepEqual(field(record, 'components'), [component]);
+    const rows = field(record, 'translation');
+    assert.deepEqual(typeof rows === 'string' ? JSON.parse(rows) : rows, expected);
+  };
+  const search = await call(session, 'joomla_actions_search', { site, text: action, includeWrites: true });
+  assert.ok(search.actions.some(item => item.id === action), 'Native source creation was not discovered');
+  const description = await call(session, 'joomla_action_describe', { site, action });
+  assert.equal(description.availability.executable, true);
+  assert.ok(description.action.inputSchema.properties.data.required.includes('source'));
+  await assert.rejects(preview(site, { translation }), /source/i);
+  await assert.rejects(preview(site, { source: '   ' }), /source/i);
+  await assert.rejects(preview(site, { ...data, id: 1 }), /read-only/i);
+  assert.equal((await preview(site, data)).confirmationToken, undefined);
+  assert.equal((await findOwned()).size, 0);
+  await recreateGrant(session, site);
+  try {
+    // A valid authenticated reader without create permission must remain blocked.
+    assert.equal((await read(session, deniedSite, resource, 'list', { limit: 1 })).status, 200);
+    await assert.rejects(preview(deniedSite, data), /did not confirm translation source creation/i);
+    const denied = await fetch(root + resource, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+      headers: { 'X-Joomla-Token': process.env.JCB_FIXTURE_DENIED_TOKEN,
+        Accept: 'application/vnd.api+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    assert.equal(denied.status, 403);
+    assert.equal((await findOwned()).size, 0);
+
+    const key = randomUUID();
+    const result = await write(session, site, resource, 'create', { data }, key);
+    const id = Number(result.verification.id);
+    assert.ok(Number.isSafeInteger(id) && id > 0);
+    verify((await native(resource, '/' + id)).data, translation);
+    verify((await read(session, site, resource, 'get', { id })).data.data, translation);
+    const replay = await write(session, site, resource, 'create', { data }, key);
+    assert.equal(replay.idempotentReplay, true);
+    assert.deepEqual(await findOwned(), new Set([id]));
+    await assert.rejects(call(session, 'joomla_action_write_plan', {
+      site, action: 'jcb.api.language_translations.update', transport: 'api',
+      input: { id, data: { source: source + ' changed' } }, dryRun: true, idempotencyKey: randomUUID(),
+    }), /read-only|immutable/i);
+    const updated = { translation0: { language: 'nl-NL', translation: 'Verzonden naar %s' } };
+    await write(session, site, resource, 'update', { id, data: { translation: updated } });
+    verify((await native(resource, '/' + id)).data, updated);
+  } finally {
+    for (const id of await findOwned()) {
+      const record = (await native(resource, '/' + id)).data;
+      assert.equal(field(record, 'source'), source, 'Cleanup requires the exact run marker');
+      if (String(field(record, 'published')) !== '-2')
+        await write(session, site, resource, 'update', { id, data: { published: -2 } });
+      await write(session, site, resource, 'delete', { id });
+      assert.equal((await native(resource, '/' + id)).status, 404);
+    }
+    assert.equal((await findOwned()).size, 0);
+  }
 }

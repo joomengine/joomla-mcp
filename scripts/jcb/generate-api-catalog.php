@@ -254,8 +254,8 @@ function resource(string $root, string $list, ?string $item, array $integerColum
     if (isset($controls['guid']) && preg_match('/\$data\[\x27guid\x27\]\s*=\s*(?:\(string\)\s*)?GuidHelper::get\(\)/', $model)) {
         $controls['guid']['serverGenerated'] = true;
     }
-    if ($item === 'language_translation' && ($controls['source']['disabled'] ?? false)
-        && !preg_match('/setFieldAttribute\(\x27source\x27,\s*\x27disabled\x27,\s*(?:false|\x27false\x27)/', $model)) {
+    // Only the authenticated collection response can confirm support on the configured site.
+    if ($item === 'language_translation') {
         $data['sourceCreateDisabled'] = true;
     }
     $data['model'] = $binding[1];

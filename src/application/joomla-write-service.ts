@@ -45,7 +45,7 @@ import {
   type PermissionGrantDuration,
   type WritePermissionToolset,
 } from '../security/permission-grant-service.js';
-import { getJcbApiAction } from '../jcb/catalog.js';
+import { getJcbApiAction, installedJcbApiAction } from '../jcb/catalog.js';
 import { applyJcbApiWrite, prepareJcbApiWrite, probeJcbApiResource } from '../jcb/api.js';
 import { applyJcbCommand, isJcbCommandId, prepareJcbCommand, redispatchJcbCommand } from '../jcb/commands.js';
 import { getJcbJob, withJcbSiteWriteLease } from '../jcb/jobs.js';
@@ -458,10 +458,11 @@ export class JoomlaWriteService {
     }
     if (action !== undefined && site.api !== undefined) {
       if (action.method === 'GET') throw new Error('A JCB read cannot be planned as a write.');
-      if (!await probeJcbApiResource(this.api, site.api, action)) {
+      const probe = await probeJcbApiResource(this.api, site.api, action);
+      if (!probe) {
         throw new Error(`JCB resource for ${action.id} is unavailable on ${site.id}.`);
       }
-      const plan = await prepareJcbApiWrite(this.api, site.api, action, actionInput);
+      const plan = await prepareJcbApiWrite(this.api, site.api, installedJcbApiAction(action, probe), actionInput);
       return this.finishPlan({
         ...common, method: action.method, path: plan.request.path,
         summary: `${action.method} ${plan.request.path} through Joomla Component Builder Web Services.`,
@@ -621,10 +622,12 @@ export class JoomlaWriteService {
           let execution: Record<string, unknown>;
           let success: boolean;
           if (operation.jcbApi !== undefined && jcbAction !== undefined && site.api !== undefined && transport === 'api') {
-            if (!await probeJcbApiResource(this.api, site.api, jcbAction)) {
+            const probe = await probeJcbApiResource(this.api, site.api, jcbAction);
+            if (!probe) {
               throw new Error(`JCB resource for ${jcbAction.id} is no longer available on ${site.id}.`);
             }
-            const result = await applyJcbApiWrite(this.api, site.api, jcbAction, operation.jcbApi, operation.idempotencyKey);
+            const current = installedJcbApiAction(jcbAction, probe);
+            const result = await applyJcbApiWrite(this.api, site.api, current, operation.jcbApi, operation.idempotencyKey);
             execution = { mutation: result.mutation, verification: result.verification };
             success = result.verification.status === 'verified';
           } else if (jcbCommand && transport === 'cli' && operation.actionInput !== undefined && operation.preflight !== undefined) {

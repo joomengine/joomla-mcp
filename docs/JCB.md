@@ -61,7 +61,26 @@ For example, to edit a language definition, read the record and use its actual I
 
 On create, the plan lists the required fields it fills from JCB’s form defaults in `formDefaults`. Bundled content plugins can add required switches for headers, privacy and language options. Their fixed defaults appear separately in `pluginFormDefaults` because Joomla’s item response omits those private form parameters. For a component code name, check `normalizedComponentCodeName` if JCB changes the value. Updates send only the approved fields and preserve the installed model’s handling of omitted values.
 
-The apply receipt reports the native response status and verification result. If it reports `uncertain`, inspect the affected JCB definition before deciding what to do next. JCB's installed form, model and ACL govern the save. For translation updates, the adapter preserves the existing immutable source text. Creating a translation through the reviewed form is gated because that form disables its required source.
+The apply receipt reports the native response status and verification result. If it reports `uncertain`, inspect the affected JCB definition before deciding what to do next. JCB's installed form, model and ACL govern the save.
+
+### Create or update a translation
+
+Search for `jcb.api.language_translations.create` with `includeWrites: true`. This action requires an authenticated JCB collection response with `X-JCB-Translation-Source: create`. The server checks again when planning and immediately before sending the POST. Joomla still checks `language_translation.access` and `language_translation.create`. An older installation such as JCB 6.2.1 keeps creation unavailable, while reads and updates continue to work.
+
+Use a nonblank source and the translation rows to save, for example
+
+```json
+{
+  "data": {
+    "source": "Sent to %s",
+    "translation": {
+      "translation0": { "language": "nl-NL", "translation": "Verstuurd naar %s" }
+    }
+  }
+}
+```
+
+To associate the translation with an existing component, include its GUID in the `data.components` array. The server reads the new item independently and compares all approved fields, including the exact source text. For `jcb.api.language_translations.update`, supply the record ID and omit `source`. The server verifies that the stored source remains unchanged.
 
 The [JCB Web Services action reference](JCB_API_ACTIONS.md) lists every family, its numeric and GUID actions, supported filters and parent links.
 
@@ -134,7 +153,7 @@ The [installed JCB test](../scripts/fixtures/verify-jcb.mjs) runs in the dedicat
 | --- | --- |
 | JCB Web Services | Compare all 320 method/path/controller registrations with the server catalogue, read all 53 collections, and compare numeric/GUID item reads for two resources. The report records each collection’s result, including the compiler and extrusion display resources. |
 | Language definitions | Use an API-only site alias over stdio and Streamable HTTP. Preview a create, check denial without a grant, create and read a record, prove native Joomla ACL denial for another authenticated user, then update, delete and verify absence. |
-| Form and relationship writes | Exercise [fixture-owned definitions](../scripts/fixtures/jcb-write-fixture.mjs) across multiple resource families, including class/group relationships, conditional admin view inputs and a nested subform. Report the outcome separately for each of the 51 writable families, including updates to an independently seeded translation and its immutable source. |
+| Form and relationship writes | Exercise [fixture-owned definitions](../scripts/fixtures/jcb-write-fixture.mjs) across multiple resource families, including class/group relationships, conditional admin view inputs and a nested subform. Report the outcome separately for each of the 51 writable families, including updates to an independently seeded translation and its immutable source. After testing the legacy gate, upgrade only the JCB component in the disposable site to the revision pinned in [run-jcb.sh](../scripts/fixtures/run-jcb.sh). Over both stdio and HTTP check translation creation, ACL denial, exact source, component and translation read-back, replay, immutable edits and cleanup. |
 | Installed commands | Compare the names, argument and option definitions in Joomla's JCB registry with the actor's executable MCP schemas. The report distinguishes available commands and options from native registrations without an executable MCP binding. |
 | Compilation and package jobs | Compile Demo J6 over Streamable HTTP with a signed JWT. The submitting principal lists its job, retrieves the archive in chunks, and verifies its digest and Joomla extension manifest. A second authenticated principal with the same site and toolset grants cannot list that job or read its status or archive. Exercise package push/get/init/pull/reset against a disposable loopback repository and check both the component and its linked update definition in Joomla and the repository. A rejected push must retain its uncertain job receipt and leave remote bytes unchanged even when the same key is replayed. The test reuses the [sibling implementation's repository fixture](https://github.com/joomengine/mcp_component/blob/aedd96a7be89d54b5dae10a70067aeb7e191e123/tests/golden-image/package-roundtrip.php). |
 

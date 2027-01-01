@@ -17,7 +17,7 @@ package_commit=1aa00148cf4726a6eb0754d56250ea2411bc9951
 
 # The baseline still exercises the published 6.2.1 package. Stage the pinned
 # component for a separate upgrade, excluding development-only files.
-source_commit=a8fc075ecd45dcd99bf34a3bcc7ed00f0c8f77cb
+source_commit=a1d39ada76aadf1c5d461bea302e6f8dd8d5354e
 (
   staging="$(mktemp -d)"
   trap 'rm -rf -- "$staging"' EXIT

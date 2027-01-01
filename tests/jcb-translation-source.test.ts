@@ -33,8 +33,10 @@ function fixture() {
   const api = new JoomlaApiClient();
   const discovery = new JcbDiscovery(api);
   const writes = new JoomlaWriteService(config, new SiteRegistry(config), api);
-  const native = { header: 'create', source, type: 'joomla_components', list: [] as unknown[] };
+  const native = { header: 'create', source, type: 'joomla_components', list: [] as unknown[],
+    selectors: {} as Record<string, unknown> };
   const post = vi.fn();
+  const patch = vi.fn();
   const fetch = vi.fn(async (url: URL, request: RequestInit) => {
     const headers = new Headers(request.headers);
     const reply = (data: unknown, status = 200) => Response.json({ data }, {
@@ -45,9 +47,13 @@ function fixture() {
       post(JSON.parse(String(request.body)), headers.get('idempotency-key'));
       return reply({ type: resource, id: '72', attributes: input.data }, 201);
     }
+    if (url.pathname === path + '/72' && request.method === 'PATCH') {
+      patch(JSON.parse(String(request.body)));
+      return reply({ type: resource, id: '72', attributes: {} });
+    }
     if (url.pathname === path + '/72' && request.method === 'GET') {
       return reply({ type: resource, id: '72',
-        attributes: { source: native.source, translation: JSON.stringify(translation) },
+        attributes: { source: native.source, translation: JSON.stringify(translation), ...native.selectors },
         relationships: { components: { data: components.map(id => ({ id, type: native.type })) } },
       });
     }
@@ -62,7 +68,7 @@ function fixture() {
   };
   const search = (target = site) =>
     discovery.search(target, { text: action, includeWrites: true }, undefined, () => true);
-  return { site, discovery, search, api, writes, fetch, native, post, approve };
+  return { site, discovery, search, api, writes, fetch, native, post, patch, approve };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -128,6 +134,52 @@ describe('JCB translation source creation', () => {
     native.header = '';
     await expect(writes.apply(issued.confirmationToken)).rejects.toThrow('no longer confirms');
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each(['components', 'plugins', 'modules'])('requires GUID arrays for %s on create and update', async name => {
+    const { site, discovery, writes, post, patch } = fixture();
+    for (const operation of ['create', 'update']) {
+      const id = 'jcb.api.language_translations.' + operation;
+      expect(await discovery.describe(site, id, undefined)).toHaveProperty(
+        'action.inputSchema.properties.data.properties.' + name + '.items', { type: 'string', format: 'uuid' },
+      );
+      for (const invalid of [1, null, components[0], [42], [null], [''], ['bad'], [...components, 0]]) {
+        const data = { [name]: invalid };
+        const input = operation === 'create' ? { data: { ...data, source } } : { id: 72, data };
+        await expect(writes.planAction({ action: id, input, idempotencyKey, dryRun: true }))
+          .rejects.toThrow(/GUID|selection/);
+      }
+    }
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it.each(['create', 'update'])('compares GUIDs case-insensitively in attributes and relationships on %s', async operation => {
+    const { writes, native, post, patch, approve } = fixture();
+    const upper = components[0]!.toUpperCase();
+    const selectors = { components: [upper], modules: components, plugins: [upper] };
+    native.selectors = { modules: [upper], plugins: components };
+    if (operation === 'update') native.header = ''; // Legacy PATCH remains available.
+    await approve();
+    const input = operation === 'create' ? { data: { ...selectors, source } } : { id: 72, data: selectors };
+    const plan = await writes.planAction({
+      action: 'jcb.api.language_translations.' + operation, input, idempotencyKey,
+    }) as ConfirmationPlan;
+    await expect(writes.apply(plan.confirmationToken)).resolves.toMatchObject({ verification: { status: 'verified' } });
+    const expected = { components, plugins: components, modules: components };
+    if (operation === 'create') expect(post).toHaveBeenCalledWith({ ...expected, source }, idempotencyKey);
+    else expect(patch).toHaveBeenCalledWith({ ...expected, source: null });
+    expect(selectors.components).toEqual([upper]);
+  });
+
+  it('requires the exact GUID sequence after normalization', async () => {
+    const { writes, native, approve } = fixture();
+    native.selectors = { components: [idempotencyKey, ...components] };
+    await approve();
+    const plan = await writes.planAction({ ...create, input: {
+      data: { source, components: [...components, idempotencyKey] },
+    } }) as ConfirmationPlan;
+    await expect(writes.apply(plan.confirmationToken)).resolves.toMatchObject({ verification: { status: 'uncertain' } });
   });
 
   it.each(['verified', 'wrong source', 'wrong resource type'])('checks independent item read-back and replay, %s', async run => {

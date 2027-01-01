@@ -80,7 +80,7 @@ Use a nonblank source and the translation rows to save, for example
 }
 ```
 
-To associate the translation with an existing component, include its GUID in the `data.components` array. The server reads the new item independently and compares all approved fields, including the exact source text. For `jcb.api.language_translations.update`, supply the record ID and omit `source`. The server verifies that the stored source remains unchanged.
+For component, module or plugin associations, pass GUID arrays in `data.components`, `data.modules` or `data.plugins`. The server normalizes GUID letter case and verifies the complete ordered selection on both create and update. The server reads the new item independently and compares all approved fields, including the exact source text. For `jcb.api.language_translations.update`, supply the record ID and omit `source`. The server verifies that the stored source remains unchanged.
 
 The [JCB Web Services action reference](JCB_API_ACTIONS.md) lists every family, its numeric and GUID actions, supported filters and parent links.
 

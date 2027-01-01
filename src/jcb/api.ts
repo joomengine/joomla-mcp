@@ -8,7 +8,7 @@ import type {
 } from '../infrastructure/api/joomla-api-client.js';
 import { getJcbApiAction, type JcbApiAction, type JcbField, type JcbResourceProbe } from './catalog.js';
 import { getJcbParentBinding } from './parent-binding.js';
-import { isRecord, itemPath, readIdentity, resolveJcbApiRequest } from './api-input.js';
+import { isRecord, itemPath, readIdentity, resolveJcbApiRequest, translationGuids, translationSelectors } from './api-input.js';
 
 export { resolveJcbApiRequest } from './api-input.js';
 
@@ -94,6 +94,14 @@ function resourceDocument(response: JoomlaApiResponse, action: JcbApiAction): Do
     ...attributes,
     ...(item['id'] === undefined ? {} : { id: item['id'] }),
   };
+  if (action.resource === 'language_translations') {
+    for (const name of translationSelectors) {
+      // A legacy row may have empty or malformed selectors. Preserve them for
+      // concurrency checks, without treating them as valid submitted GUIDs.
+      const ids = translationGuids(result[name]);
+      if (ids) result[name] = ids;
+    }
+  }
   // Some JCB serializers move a modal selection out of attributes. A relationship
   // can establish the requested field only through its declared ID/GUID contract.
   if (isRecord(item['relationships'])) {
@@ -102,13 +110,13 @@ function resourceDocument(response: JoomlaApiResponse, action: JcbApiAction): Do
       const parent = getJcbParentBinding(action.resource);
       const parentKey = parent?.field === name;
       // JCB's translation serializer can emit these GUID selectors as to-many relationships.
-      if (action.resource === 'language_translations' && ['components', 'modules', 'plugins'].includes(name)) {
+      if (action.resource === 'language_translations' && translationSelectors.includes(name)) {
         const links = relationship['data'];
         if (!Array.isArray(links)) continue;
-        const ids = links.map(link =>
-          isRecord(link) && link['type'] === 'joomla_' + name ? readIdentity('guid', link['id']) : undefined,
-        );
-        if (ids.every(id => id !== undefined)) result[name] = ids;
+        const ids = translationGuids(links.map(link =>
+          isRecord(link) && link['type'] === 'joomla_' + name ? link['id'] : undefined,
+        ));
+        if (ids) result[name] = ids;
         continue;
       }
       if (parentKey && isRecord(relationship['data']) && relationship['data']['type'] !== parent.resource)

@@ -565,7 +565,7 @@ export async function runTranslationCreateFixture(session, site, deniedSite, com
   const spec = { resource, owner: 'source', ownerValue: () => source, ownerFilter: 'search', update: {} };
   const findOwned = () => ownedIds(spec, marker, new Map());
   const translation = { translation0: { language: 'nl-NL', translation: 'Verstuurd naar %s' } };
-  const data = { source, components: [component], translation };
+  const data = { source, components: [component.toUpperCase()], translation };
   const preview = (target, fields) => call(session, 'joomla_action_write_plan', {
     site: target, action, input: { data: fields }, transport: 'api', dryRun: true, idempotencyKey: randomUUID(),
   });

@@ -132,7 +132,7 @@ describe('JCB Web Services', () => {
     const api = transport();
     api.get.mockResolvedValue(response({ data: [] }));
     const compiler = action('compiler.list');
-    expect(await probeJcbApiResource(api, apiConfig, compiler)).toBe(true);
+    expect(await probeJcbApiResource(api, apiConfig, compiler)).toBeDefined();
     expect(api.get).toHaveBeenCalledWith(apiConfig, 'v1/componentbuilder/compiler', {});
     expect(() => resolveJcbApiRequest(compiler, { limit: 1 })).toThrow('does not accept');
   });
@@ -155,7 +155,7 @@ describe('JCB Web Services', () => {
     const api = transport();
     await expect(
       prepareJcbApiWrite(api, apiConfig, action('language_translations.create'), { data: { source: 'new text' } }),
-    ).rejects.toThrow('disables source');
+    ).rejects.toThrow('did not confirm translation source creation');
     expect(api.get).not.toHaveBeenCalled();
     expect(api.request).not.toHaveBeenCalled();
   });
@@ -178,13 +178,13 @@ describe('JCB Web Services', () => {
     const api = transport();
     const list = action('repositories.list');
     api.get.mockResolvedValue(response('<html>Joomla login</html>'));
-    expect(await probeJcbApiResource(api, apiConfig, list)).toBe(false);
+    expect(await probeJcbApiResource(api, apiConfig, list)).toBeUndefined();
     api.get.mockResolvedValue(
       response({
         data: [{ id: '2', type: 'repositories', attributes: { token: 'secret', system_name: 'docs' } }],
       }),
     );
-    expect(await probeJcbApiResource(api, apiConfig, list)).toBe(true);
+    expect(await probeJcbApiResource(api, apiConfig, list)).toBeDefined();
     const out = await readJcbApiAction(api, apiConfig, list, {});
     expect(JSON.stringify(out)).toContain('docs');
     expect(JSON.stringify(out)).not.toContain('secret');
@@ -261,7 +261,7 @@ describe('JCB Web Services', () => {
       'resource type',
     );
     api.get.mockResolvedValue(response({ data: [{ id: '7', type: 'fields', attributes: { name: 'other' } }] }));
-    expect(await probeJcbApiResource(api, apiConfig, action('languages.list'))).toBe(false);
+    expect(await probeJcbApiResource(api, apiConfig, action('languages.list'))).toBeUndefined();
   });
 
   it('refuses unregistered, authority and nested form fields', () => {

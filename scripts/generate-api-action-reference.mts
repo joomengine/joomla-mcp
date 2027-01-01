@@ -31,7 +31,7 @@ function renderJcb(): string {
     '',
     'Each action ID starts with `jcb.api.`, followed by the family and the suffix in the table. For example, `jcb.api.admin_views.get.guid` reads one admin view by GUID. The plain `get`, `update` and `delete` suffixes take a numeric `id`. Their `.guid` variants take a `guid`. Use `joomla_action_describe` for the complete input schema, nested fields, native conditions and source references.',
     '',
-    'List actions accept only their registered filters. Creates bind initial associations to the GUID of an existing parent where indicated. The installed translation form disables its required source on create. Its existing translations can be read and edited.',
+    'List actions accept only their registered filters. Creates bind initial associations to the GUID of an existing parent where indicated. Translation creation requires the installed JCB API to confirm support for a new source. Existing sources remain immutable.',
     '',
     '| Family | Action suffixes | List filters | Parent GUID on create |',
     '| --- | --- | --- | --- |',
@@ -39,8 +39,7 @@ function renderJcb(): string {
   const lists = jcbApiActions.filter(action => action.operation === 'list')
     .sort((a, b) => a.resource.localeCompare(b.resource, 'en'));
   for (const list of lists) {
-    const actions = jcbApiActions.filter(action => action.resource === list.resource &&
-      !(action.operation === 'create' && action.sourceCreateDisabled));
+    const actions = jcbApiActions.filter(action => action.resource === list.resource);
     const prefix = 'jcb.api.' + list.resource + '.';
     const suffixes = actions.map(action => '`' + action.id.slice(prefix.length) + '`').join(', ');
     const filters = list.filters.map(name => '`' + name + '`').join(', ') || '—';

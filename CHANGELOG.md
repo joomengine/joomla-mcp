@@ -14,6 +14,7 @@ follow Semantic Versioning.
 
 ### Fixed
 
+- Enable new JCB translation sources when the authenticated API confirms support. Recheck before dispatch, verify the saved source and translations, and keep existing sources immutable ([component #46](https://github.com/joomengine/mcp_component/issues/46)).
 - Accept module publication schedules and article creation date/author fields through the API, typed article tools, and native companion; include module dates in native read-back ([#74](https://github.com/joomengine/joomla-mcp/issues/74), [#75](https://github.com/joomengine/joomla-mcp/issues/75)).
 - Verify article and category media values against the configured installation root, accepting Joomla's local-to-absolute URL representation while preserving external URLs, media fragments, captions and genuine field differences ([#76](https://github.com/joomengine/joomla-mcp/issues/76)).
 - Preserve bounded structured Joomla API error diagnostics and HTTP status, including native single-object fallback errors, without exposing debug traces or configured tokens and retain uncertain-write protections ([component #46](https://github.com/joomengine/mcp_component/issues/46)).

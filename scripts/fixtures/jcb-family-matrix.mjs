@@ -46,6 +46,7 @@ export function additionalFamilyCases(marker) {
   // JCB spells out digits in derived view codenames, which can exceed 150
   // characters. Map the UUID's digits outside a-f to keep every nibble unique.
   const viewCodename = marker.replace(/[0-9]/g, digit => 'ghijklmnop'[Number(digit)]);
+  assert.match(viewCodename, /^[a-z]{1,150}$/);
   const simple = (resource, owner, data, update) => ({
     resource, owner, data: () => data, update,
   });

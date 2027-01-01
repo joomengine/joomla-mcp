@@ -38,6 +38,7 @@ instructions you give the MCP client.
 | `joomla_action_describe` | Inspect one action's full schema, source, availability, and certification state |
 | `joomla_action_read` | Execute one fixed API or companion read action |
 | `joomla_action_write_plan` | Preview or plan one fixed mutation with UUID idempotency key |
+| `joomla_media_file_upload_plan` | [Plan a local media file](#upload-a-local-media-file) on opted-in stdio sites |
 | `joomla_write_apply` | Consume the signed one-time token for the stored plan |
 | `joomla_permission_request` | Request bounded operator permission for one site, selected write/admin toolsets, and one of three durations |
 | `joomla_permission_approve` | Validate the exact operator acknowledgement and activate the principal-bound grant |
@@ -154,6 +155,71 @@ is consumed by one apply attempt; a 30-minute grant expires exactly 30 minutes
 after approval; an indefinite grant remains until revoked and is disabled by
 default. Never assume an interrupted apply failed; verify the postcondition
 independently.
+
+## Upload a local media file
+
+Only the `joomla-mcp` stdio executable registers this optional tool. The file
+must be on the machine running that process. Configure approval, enable the
+site's Joomla API and `media.write`, then add this property to the site
+object in `sites.json` and restart the process.
+
+```json
+{
+  "localMediaUploads": {
+    "allowedRoots": ["/srv/editorial"],
+    "maxBytes": 750000,
+    "allowedMimeTypes": ["image/jpeg", "image/png", "application/pdf"]
+  }
+}
+```
+
+Use a dedicated staging directory writable only by the operator. Anyone with
+an active `media.write` grant on this connection can nominate a supported
+file in that directory. Keep secrets, backups, unreviewed uploads and the
+Joomla installation outside it. Use canonical absolute paths without links,
+`..` or a trailing slash. A source must be a regular, nonempty file with a
+single hard link.
+
+The policy accepts 1–32 roots. `maxBytes` defaults to 786,432 and can only
+be reduced. The default MIME list covers JPEG (`.jpg` or `.jpeg`), PNG, GIF,
+WebP and PDF. The file signature and both extensions must agree. A signature
+check identifies a format and cannot certify that a file is safe. Joomla's
+own media restrictions still apply.
+
+Request `media.write` with `joomla_permission_request`. Show the complete
+request to the operator and use `joomla_permission_approve` only after the
+operator supplies the exact acknowledgement. Call
+`joomla_media_file_upload_plan` with a fresh UUID for each intended write.
+
+```json
+{
+  "operation": "create",
+  "sourcePath": "/srv/editorial/photo.jpg",
+  "destination": "local-images:/news/photo.jpg",
+  "idempotencyKey": "4e25e4fc-1a0b-4857-a37b-c899d3f1e03c"
+}
+```
+
+Use an existing folder under `local-images:/`. Start each folder and file
+name with a letter or digit and use ASCII letters, digits, underscores and
+hyphens, followed by one lowercase file extension. `create` disallows
+overwriting. Use `update` to replace a file in place. Review the destination,
+MIME type, byte count and SHA-256 digest before passing the returned
+`confirmationToken` to `joomla_write_apply`. A changed source requires a
+new plan. Inspect the destination after an uncertain result before retrying.
+
+For a non-default site, include its `site` alias in the request and plan.
+The signed plan binds the source metadata and stores no file content.
+Apply reopens the source and encodes only the verified bytes for Joomla.
+The 1 MiB JSON limit includes Base64 and all other fields, so the effective
+file limit depends on the destination. An apply attempt consumes the token
+and any single-use grant even if the file has changed.
+
+The response reports Joomla's HTTP status and approved metadata. It omits
+the upstream response body and makes no independent read-back claim.
+Remove `localMediaUploads` and restart to disable this capability. The shared
+MCP factory, HTTP server and generic action schemas never accept a local
+source path. Existing inline `data.content` calls work as before.
 
 ## Use-case families
 

@@ -22,7 +22,7 @@ vulnerabilities through the private process in [`SECURITY.md`](../SECURITY.md).
 | Confused deputy | Map authenticated MCP identity to site/toolsets; use dedicated downstream Joomla identities |
 | Command injection | Fixed executable/root, argument arrays, no shell, typed action schemas |
 | SSRF | Server-configured origins only; reject redirects; bridge actions cannot accept arbitrary URLs |
-| Path traversal/symlinks | Canonicalize configured roots at startup; clients never supply paths |
+| Path traversal and links | Use fixed companion paths. Only the [opt-in stdio media planner](USAGE.md#upload-a-local-media-file) accepts a source path. Require an active site grant, canonical containment, single-link regular files and matching descriptor identity at plan and apply. |
 | Secret exfiltration | Environment/secret references, strict configuration allowlist, redacted metadata-only logs |
 | Destructive action | Disabled by default; plan/apply approval; site lock; postcondition verification |
 | Extension/core-update RCE | Separate privileged toolset and identity; package origin/hash policy; signed approval |

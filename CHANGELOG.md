@@ -7,6 +7,8 @@ follow Semantic Versioning.
 
 ### Added
 
+- Plan local media creation and replacement from approved directories in stdio, with a `media.write` grant and SHA-256 recheck before upload ([#87](https://github.com/joomengine/joomla-mcp/issues/87)).
+
 - Direct Joomla Component Builder Web Services discovery, reads and guarded writes in the Node server, including native form metadata and registered GUID routes.
 - Installed JCB compiler and package commands through the local console companion, with operator approval, job status and verified compiler artifacts.
 

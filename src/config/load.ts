@@ -124,6 +124,7 @@ export async function resolveConfiguration(
         ? {}
         : { api: { ...source.api, token: token as string, ...(updateToken === undefined ? {} : { updateToken }) } }),
       ...(cli === undefined ? {} : { cli }),
+      ...(source.localMediaUploads === undefined ? {} : { localMediaUploads: source.localMediaUploads }),
     };
     sites.set(id, site);
   }

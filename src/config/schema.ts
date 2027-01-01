@@ -1,3 +1,4 @@
+import { isAbsolute, parse, resolve } from 'node:path';
 import { z } from 'zod/v4';
 
 export const ToolsetSchema = z.enum([
@@ -71,11 +72,23 @@ const CliConfigSchema = z
   })
   .strict();
 
+const mediaTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'] as const;
+
+export const LocalMediaUploadsSchema = z.strictObject({
+  allowedRoots: z.array(z.string().min(1).max(4096).refine(
+    path => isAbsolute(path) && resolve(path) === path && path !== parse(path).root && !/[\x00-\x1f\x7f]/.test(path),
+    'Use an absolute, normalized staging directory, excluding the filesystem root.',
+  )).min(1).max(32),
+  maxBytes: z.int().min(1).max(786_432).default(786_432),
+  allowedMimeTypes: z.array(z.enum(mediaTypes)).min(1).max(mediaTypes.length).default([...mediaTypes]),
+});
+
 const SiteSchema = z
   .object({
     toolsets: z.array(ToolsetSchema).min(1),
     api: ApiConfigSchema.optional(),
     cli: CliConfigSchema.optional(),
+    localMediaUploads: LocalMediaUploadsSchema.optional(),
   })
   .strict()
   .refine((site) => site.api !== undefined || site.cli !== undefined, {
@@ -204,6 +217,7 @@ export interface SiteConfig {
   readonly toolsets: ReadonlySet<Toolset>;
   readonly api?: ApiConfig;
   readonly cli?: CliConfig;
+  readonly localMediaUploads?: z.infer<typeof LocalMediaUploadsSchema>;
 }
 
 export interface Configuration {

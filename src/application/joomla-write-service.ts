@@ -61,6 +61,8 @@ import {
 import { isTemplateStyleCreate, templateStyleInheritance } from './template-style-inheritance.js';
 import { executeMenuComponentBinding, isMenuItemWrite, prepareMenuComponentBinding } from './menu-component-binding.js';
 import { verifyNativeMedia, type NativeMediaVerification } from './native-media-verification.js';
+import { MediaUploadSchema, mediaUploadBody, prepareMediaUpload, type MediaUploadInput } from './local-media-upload.js';
+import { JoomlaApiError } from '../infrastructure/api/joomla-api-error.js';
 
 const idempotencyKeySchema = z.uuid();
 const crudWriteActionIds = new Set(joomlaCrudWriteActions.map((action) => action.id));
@@ -263,6 +265,16 @@ export class JoomlaWriteService {
       idempotencyKey: input.idempotencyKey,
     }, principal, authorizeRead);
     return plan as ConfirmationPlan;
+  }
+
+  /** Registered only by the local stdio entry point. Never infer filesystem access from an MCP request. */
+  public async planMediaUpload(input: MediaUploadInput): Promise<ConfirmationPlan> {
+    const validated = MediaUploadSchema.parse(input);
+    const site = this.sites.get(validated.site);
+    this.sites.requireToolset(site, 'media.write');
+    this.requirePermissions().authorize('local-stdio', site.id, 'media.write');
+    const operation = await prepareMediaUpload(site, validated);
+    return this.finishPlan(operation, 'local-stdio', false) as Promise<ConfirmationPlan>;
   }
 
   public async planAction(
@@ -731,6 +743,9 @@ export class JoomlaWriteService {
     }
 
     let body = operation.body;
+    if (operation.localMedia) {
+      body = await mediaUploadBody(site, operation);
+    }
     if (isTemplateStyleCreate(operation.action)) {
       this.sites.requireToolset(site, 'structure.read');
       const inheritance = await templateStyleInheritance(this.api, site.api, operation.action, body?.['template']);
@@ -751,14 +766,27 @@ export class JoomlaWriteService {
       );
     }
 
-    return this.api.request(site.api, {
+    const request = this.api.request(site.api, {
       method: operation.method,
       path: operation.path,
+      // com_media defaults to images. Select its native documents policy for PDFs.
+      ...(operation.localMedia && operation.preflight?.['mime'] === 'application/pdf' ? { query: { mediatypes: 3 } } : {}),
       ...(body === undefined ? {} : { body }),
       ...(operation.etag === undefined ? {} : { etag: operation.etag }),
       idempotencyKey: operation.idempotencyKey,
       authentication: action.driver.authentication,
     });
+    if (!operation.localMedia) return request;
+
+    // An upstream success or error can echo the entire upload. Keep only the
+    // status and approved metadata in MCP results, audit events and replay.
+    try {
+      const { status } = await request;
+      return { status, headers: {}, data: operation.preflight };
+    } catch (error) {
+      const status = error instanceof JoomlaApiError ? ' (HTTP ' + error.httpStatus + ')' : '';
+      throw new Error('Joomla media upload failed' + status + '. Inspect the destination before retrying.');
+    }
   }
 
   private async applyCli(site: ReturnType<SiteRegistry['get']>, operation: PlannedOperation): Promise<CompanionEnvelope> {

@@ -43,6 +43,10 @@ const authoringLinks = {
 export function additionalFamilyCases(marker) {
   const description = 'Disposable JCB definition ' + marker;
   const edited = description + ' edited';
+  // JCB spells out digits in view codenames, which can overflow VARCHAR(255).
+  // Map 0–9 to g–p so the UUID stays unique and the ownership marker stays intact.
+  const viewCodeName = marker.replace(/\d/g, digit => 'ghijklmnop'[Number(digit)]);
+  assert.match(viewCodeName, /^[a-z]{1,150}$/);
   const simple = (resource, owner, data, update) => ({
     resource, owner, data: () => data, update,
   });
@@ -69,7 +73,10 @@ export function additionalFamilyCases(marker) {
     },
     ...['custom_admin_views', 'site_views'].map(resource => ({
       resource, owner: 'system_name', dependencies: ['dynamic_gets'],
-      data: owned => ({name: marker, system_name: marker, description, main_get: owned.get('dynamic_gets').guid}),
+      data: owned => ({
+        name: marker, system_name: marker, codename: viewCodeName, description,
+        main_get: owned.get('dynamic_gets').guid,
+      }),
       update: {description: edited},
       relationships: ['main_get'],
     })),

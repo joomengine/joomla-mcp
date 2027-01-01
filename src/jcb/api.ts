@@ -6,9 +6,9 @@ import type {
   JoomlaApiResponse,
   JoomlaApiTransport,
 } from '../infrastructure/api/joomla-api-client.js';
-import { getJcbApiAction, type JcbApiAction, type JcbField } from './catalog.js';
+import { getJcbApiAction, type JcbApiAction, type JcbField, type JcbResourceProbe } from './catalog.js';
 import { getJcbParentBinding } from './parent-binding.js';
-import { isRecord, itemPath, readIdentity, resolveJcbApiRequest } from './api-input.js';
+import { isRecord, itemPath, readIdentity, resolveJcbApiRequest, translationGuids, translationSelectors } from './api-input.js';
 
 export { resolveJcbApiRequest } from './api-input.js';
 
@@ -94,6 +94,14 @@ function resourceDocument(response: JoomlaApiResponse, action: JcbApiAction): Do
     ...attributes,
     ...(item['id'] === undefined ? {} : { id: item['id'] }),
   };
+  if (action.resource === 'language_translations') {
+    for (const name of translationSelectors) {
+      // A legacy row may have empty or malformed selectors. Preserve them for
+      // concurrency checks, without treating them as valid submitted GUIDs.
+      const ids = translationGuids(result[name]);
+      if (ids) result[name] = ids;
+    }
+  }
   // Some JCB serializers move a modal selection out of attributes. A relationship
   // can establish the requested field only through its declared ID/GUID contract.
   if (isRecord(item['relationships'])) {
@@ -101,6 +109,16 @@ function resourceDocument(response: JoomlaApiResponse, action: JcbApiAction): Do
       if (Object.hasOwn(result, name) || !Object.hasOwn(action.fields, name) || !isRecord(relationship)) continue;
       const parent = getJcbParentBinding(action.resource);
       const parentKey = parent?.field === name;
+      // JCB's translation serializer can emit these GUID selectors as to-many relationships.
+      if (action.resource === 'language_translations' && translationSelectors.includes(name)) {
+        const links = relationship['data'];
+        if (!Array.isArray(links)) continue;
+        const ids = translationGuids(links.map(link =>
+          isRecord(link) && link['type'] === 'joomla_' + name ? link['id'] : undefined,
+        ));
+        if (ids) result[name] = ids;
+        continue;
+      }
       if (parentKey && isRecord(relationship['data']) && relationship['data']['type'] !== parent.resource)
         continue;
       const key = parentKey ? 'guid' : action.fields[name]?.relationshipKey;
@@ -204,6 +222,17 @@ export async function readJcbApiAction(
   action: JcbApiAction,
   input: Document,
 ): Promise<JoomlaApiResponse> {
+  const { status, data } = await checkedRead(api, config, action, input);
+  // Never expose native response headers (including capability evidence) to callers.
+  return { status, data, headers: {} };
+}
+
+async function checkedRead(
+  api: JoomlaApiTransport,
+  config: ApiConfig,
+  action: JcbApiAction,
+  input: Document,
+): Promise<JoomlaApiResponse> {
   if (action.method !== 'GET') throw new Error('A JCB mutation requires an approved plan.');
   const request = resolveJcbApiRequest(action, input, config.maxPageSize);
   const response = await safeRead(api, config, request.path, request.query);
@@ -219,11 +248,10 @@ export async function readJcbApiAction(
     throw new Error('Expected a JSON:API collection from the installed JCB Web Services plugin.');
   }
   const native = (response.data as Document)['data'];
-  // Do not forward arbitrary native response headers, signed links, debug
-  // metadata or side-loaded records from providers outside this action.
+  // Drop signed links, debug metadata and side-loaded records outside this action.
   return {
     status: response.status,
-    headers: {},
+    headers: response.headers,
     data: {
       data: Array.isArray(native)
         ? native.map(item => publicResource(item, action))
@@ -236,14 +264,18 @@ export async function probeJcbApiResource(
   api: JoomlaApiTransport,
   config: ApiConfig,
   action: JcbApiAction,
-): Promise<boolean> {
+): Promise<JcbResourceProbe | undefined> {
   const list = getJcbApiAction(`jcb.api.${action.resource}.list`);
-  if (list?.operation !== 'list') return false;
+  if (list?.operation !== 'list') return undefined;
   try {
-    await readJcbApiAction(api, config, list, list.paginated ? { limit: 1 } : {});
-    return true;
+    const response = await checkedRead(api, config, list, list.paginated ? { limit: 1 } : {});
+    return {
+      translationSourceCreate:
+        list.path === 'v1/componentbuilder/language_translations' &&
+        response.headers['x-jcb-translation-source'] === 'create',
+    };
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -264,7 +296,7 @@ export async function prepareJcbApiWrite(
 ): Promise<JcbApiPlan> {
   if (action.method === 'GET') throw new Error('Choose a writable JCB action.');
   if (action.operation === 'create' && action.sourceCreateDisabled)
-    throw new Error('The installed JCB translation form disables source on create.');
+    throw new Error('The JCB API did not confirm translation source creation. Check the installed version and the API user’s access and create permissions.');
   let request = resolveJcbApiRequest(action, input);
   let normalizedComponentCodeName: string | undefined;
   if (action.resource === 'joomla_components' && typeof request.body?.['name_code'] === 'string') {
@@ -469,6 +501,8 @@ export async function applyJcbApiWrite(
   plan: JcbApiPlan,
   idempotencyKey: string,
 ): Promise<JcbApiWriteResult> {
+  if (action.operation === 'create' && action.sourceCreateDisabled)
+    throw new Error('The JCB API no longer confirms translation source creation. Review a new plan.');
   if (
     action.method === 'GET' ||
     plan.action !== action.id ||

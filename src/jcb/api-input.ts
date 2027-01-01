@@ -40,6 +40,20 @@ export function readIdentity(kind: 'id' | 'guid', value: unknown): string | unde
   return Number.isSafeInteger(id) && id > 0 ? String(id) : undefined;
 }
 
+// The three native translation selectors use JCB GUIDs, never Joomla row IDs.
+export const translationSelectors = Object.freeze(['components', 'modules', 'plugins']);
+
+export function translationGuids(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > 1000) return undefined;
+  const ids: string[] = [];
+  for (const entry of value) {
+    const id = readIdentity('guid', entry);
+    if (!id) return undefined;
+    ids.push(id);
+  }
+  return ids;
+}
+
 export function itemPath(action: JcbApiAction, identity: unknown): string {
   if (!action.identifier) throw new Error('The JCB action does not identify an individual record.');
   const id = readIdentity(action.identifier, identity);
@@ -276,6 +290,11 @@ export function resolveJcbApiRequest(action: JcbApiAction, input: Document, maxP
   if (!isRecord(data) || !Object.keys(data).length)
     throw new Error('Provide at least one writable JCB form field in data.');
   if (Buffer.byteLength(JSON.stringify(data)) > 1_048_576) throw new Error('JCB entity payload exceeds 1 MiB.');
+  if (action.id === 'jcb.api.language_translations.create') {
+    if (!Object.hasOwn(data, 'source') || typeof data['source'] !== 'string' || !data['source'].trim()) {
+      throw new Error('A nonblank source string is required to create a language translation.');
+    }
+  }
   const parent = action.operation === 'create' ? getJcbParentBinding(action.resource) : undefined;
   if (parent && Object.hasOwn(data, parent.field)) {
     const selector = action.fields[parent.field];
@@ -290,11 +309,16 @@ export function resolveJcbApiRequest(action: JcbApiAction, input: Document, maxP
       throw new Error(`The native JCB form requires the parent GUID in ${parent.field}.`);
     validateFields(action.fields, data, action.resource, 0);
   }
-  return {
-    method: action.method,
-    path,
-    body: action.operation === 'create' ? createBody(action, data) : structuredClone(data),
-  };
+  const body: Record<string, unknown> = action.operation === 'create' ? createBody(action, data) : structuredClone(data);
+  if (action.resource === 'language_translations') {
+    for (const name of translationSelectors) {
+      if (!Object.hasOwn(body, name)) continue;
+      const ids = translationGuids(body[name]);
+      if (!ids) throw new Error(`Expected a list of JCB GUIDs for ${action.resource}.${name}.`);
+      body[name] = ids;
+    }
+  }
+  return { method: action.method, path, body };
 }
 
 function fieldSchema(field: JcbField): Document {
@@ -356,6 +380,13 @@ export function jcbInputSchema(action: JcbApiAction): Readonly<Record<string, un
   if (action.operation === 'create' || action.operation === 'update') {
     const form = formSchema(action.fields);
     const formProperties = form['properties'] as Record<string, Document>;
+    if (action.resource === 'language_translations') {
+      for (const name of translationSelectors) {
+        if (formProperties[name]) {
+          formProperties[name] = { type: 'array', items: { type: 'string', format: 'uuid' }, maxItems: 1000 };
+        }
+      }
+    }
     if (action.resource === 'joomla_components' && formProperties['name_code']) {
       formProperties['name_code'] = {
         ...formProperties['name_code'],
@@ -364,6 +395,9 @@ export function jcbInputSchema(action: JcbApiAction): Readonly<Record<string, un
       };
     }
     if (action.operation === 'create') {
+      if (action.id === 'jcb.api.language_translations.create' && formProperties['source']) {
+        formProperties['source'] = { type: 'string', pattern: '\\S', description: 'Immutable after creation.' };
+      }
       for (const [name, field] of Object.entries(action.fields)) {
         if (hasCreateDefault(field, name)) {
           formProperties[name] = { ...formProperties[name], default: field.default };

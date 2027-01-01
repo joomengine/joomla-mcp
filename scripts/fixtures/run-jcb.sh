@@ -15,6 +15,20 @@ package_commit=1aa00148cf4726a6eb0754d56250ea2411bc9951
   "https://github.com/joomengine/pkg-component-builder/archive/${package_commit}.zip" -o /tmp/mcp-jcb-package.zip
 "${run[@]}" php cli/joomla.php extension:install --path=/tmp/mcp-jcb-package.zip --no-interaction --no-ansi
 
+# The baseline still exercises the published 6.2.1 package. Stage the pinned
+# component for a separate upgrade, excluding development-only files.
+source_commit=a1d39ada76aadf1c5d461bea302e6f8dd8d5354e
+(
+  staging="$(mktemp -d)"
+  trap 'rm -rf -- "$staging"' EXIT
+  curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+    "https://github.com/extension-builder/joomla/archive/${source_commit}.zip" -o "$staging/source.zip"
+  unzip -q "$staging/source.zip" -d "$staging"
+  cd "$staging/joomla-${source_commit}"
+  zip -qr "$staging/component.zip" . -x '.github/*' 'libraries/vendor_jcb/tests/*'
+  docker exec -i --user www-data "$container" sh -c 'cat > /tmp/mcp-jcb-source.zip' <"$staging/component.zip"
+)
+
 # Node and PHP run as the same account and share the same private workspace.
 # Reuse setup-node's binary on Linux CI. Use a Linux runtime image only when
 # the host binary cannot run in the Joomla container (e.g. a macOS host).

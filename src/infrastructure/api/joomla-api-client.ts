@@ -95,9 +95,17 @@ export class JoomlaApiClient implements JoomlaApiTransport {
       throw new JoomlaApiError(response.status, data, [config.token, config.updateToken ?? '']);
     }
 
+    const responseHeaders = selectedHeaders(response.headers);
+    if (
+      request.method === 'GET' &&
+      request.path === 'v1/componentbuilder/language_translations' &&
+      response.headers.get('x-jcb-translation-source') === 'create'
+    ) {
+      responseHeaders['x-jcb-translation-source'] = 'create';
+    }
     return {
       status: response.status,
-      headers: selectedHeaders(response.headers),
+      headers: responseHeaders,
       data,
     };
   }
@@ -191,7 +199,7 @@ function decodeBody(body: Uint8Array, contentType: string | null): unknown {
   return text;
 }
 
-function selectedHeaders(headers: Headers): Readonly<Record<string, string>> {
+function selectedHeaders(headers: Headers): Record<string, string> {
   const result: Record<string, string> = {};
 
   for (const name of [

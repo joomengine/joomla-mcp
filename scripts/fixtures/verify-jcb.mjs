@@ -7,7 +7,7 @@ import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withJcbHttpClients } from './jcb-http.mjs';
-import { runJcbWriteFixture } from './jcb-write-fixture.mjs';
+import { runJcbWriteFixture, runTranslationCreateFixture } from './jcb-write-fixture.mjs';
 import { loadConfiguration } from '../../dist/config/load.js';
 import { createHttpLiveSession, createStdioLiveSession } from '../../dist/live-test/transports.js';
 
@@ -31,11 +31,12 @@ try {
   );
   assert.equal(packageVersion, evidence.jcbPackageVersion);
   const phpBinary = execFileSync('php', ['-r', 'echo PHP_BINARY;'], { encoding: 'utf8' });
-  process.env.JCB_FIXTURE_DENIED_TOKEN = execFileSync(
+  const readerToken = () => execFileSync(
     phpBinary,
     ['tests/fixtures/joomengine/jcb-denied-token.php'],
     { encoding: 'utf8' },
   );
+  process.env.JCB_FIXTURE_DENIED_TOKEN = readerToken();
   const jobs = resolve('jobs');
   await mkdir(jobs, { mode: 0o700 });
   const api = {
@@ -52,7 +53,7 @@ try {
         [site]: { api, toolsets: ['discovery', 'jcb.read', 'jcb.write'] },
         [deniedSite]: {
           api: { ...api, tokenEnv: 'JCB_FIXTURE_DENIED_TOKEN' },
-          toolsets: ['discovery', 'jcb.read'],
+          toolsets: ['discovery', 'jcb.read', 'jcb.write'],
         },
         [localSite]: {
           cli: {
@@ -88,6 +89,26 @@ try {
         });
         await suite(session, 'native commands and jobs', () => checkJobs(session, phpBinary, configuration));
       }
+    } finally {
+      await session.close();
+    }
+  }
+  if (failures.length)
+    throw new AggregateError(failures, 'Failed JCB fixture suites: ' + evidence.failedSuites.join(', '));
+  // Keep the baseline suite on the published package. Upgrade only the component
+  // in this disposable site for the separate create-capable form contract.
+  execFileSync(phpBinary, ['cli/joomla.php', 'extension:install', '--path=/tmp/mcp-jcb-source.zip',
+    '--no-interaction', '--no-ansi'], { cwd: '/var/www/html', stdio: 'inherit', timeout: 180000 });
+  process.env.JCB_FIXTURE_DENIED_TOKEN = readerToken();
+  for (const transport of ['stdio', 'http']) {
+    const session = transport === 'stdio'
+      ? await createStdioLiveSession({ configurationFile: configFile })
+      : await createHttpLiveSession(await loadConfiguration(configFile));
+    try {
+      await suite(session, 'translation source lifecycle', async () => {
+        await runTranslationCreateFixture(session, site, deniedSite, demo);
+        passed(session, 'Translation source discovery, create ACL, native read-back, replay, immutable update and cleanup');
+      });
     } finally {
       await session.close();
     }
